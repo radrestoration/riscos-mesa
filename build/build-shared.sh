@@ -205,6 +205,11 @@ mixed gpu-yuvpresent "$T/yuvpresent.c" "$T/hrtime.c"           -- -lEGL -lOSMesa
 mixed gpu-redraw   "$T/redrawtest.c" "$T/hrtime.c"              -- -lEGL -lOSMesa -lMesaGPU
 mixed gpu-fbocheck "$T/fbocheck.c"                             -- -lEGL -lOSMesa -lMesaGPU
 mixed gpu-oomtest  "$T/oomtest.c"                              -- -lEGL -lOSMesa -lMesaGPU
+mixed gpu-pancache "$T/pancache.c"                             -- -lOSMesa -lMesaGPU
+mixed gpu-mipmem   "$T/mipmem.c"                               -- -lOSMesa -lMesaGPU
+mixed gpu-drawcost "$T/drawcost.c"                             -- -lOSMesa -lMesaGPU
+mixed gpu-instancing "$T/instancing.c"                         -- -lEGL -lOSMesa -lMesaGPU
+mixed gpu-exitswap "$T/exitswap.c" "$T/hrtime.c"                -- -lEGL -lOSMesa -lMesaGPU
 mixed gpu-cachetest "$T/cachetest.c" "$T/hrtime.c"              -- -lOSMesa -lMesaGPU
 # (regdraw: a game-like draw load with register and flag checks, beside
 # worker threads on Multicore (MWC) cores; for 0 A.D.'s ARMX6 crashes. Its

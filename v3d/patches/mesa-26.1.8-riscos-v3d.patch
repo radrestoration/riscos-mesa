@@ -170,18 +170,93 @@ diff -ruN a/src/c11/impl/threads_posix.c b/src/c11/impl/threads_posix.c
      if (pthread_create(thr, NULL, impl_thrd_routine, pack) != 0) {
          free(pack);
          return thrd_error;
+diff -ruN a/src/compiler/glsl/builtin_functions.cpp b/src/compiler/glsl/builtin_functions.cpp
+--- a/src/compiler/glsl/builtin_functions.cpp
++++ b/src/compiler/glsl/builtin_functions.cpp
+@@ -282,6 +282,13 @@
+ }
+ 
+ static bool
++ext_shader_texture_lod(const _mesa_glsl_parse_state *state)
++{
++   return state->EXT_shader_texture_lod_enable &&
++          state->stage == MESA_SHADER_FRAGMENT;
++}
++
++static bool
+ shader_texture_lod_and_rect(const _mesa_glsl_parse_state *state)
+ {
+    return state->ARB_shader_texture_lod_enable &&
+@@ -4298,6 +4305,33 @@
+                 _texture(ir_txd, shader_texture_lod, &glsl_type_builtin_vec4,  &glsl_type_builtin_samplerCube, &glsl_type_builtin_vec3),
+                 NULL);
+ 
++   /* GL_EXT_shader_texture_lod: GLSL ES 1.00, in fragment shaders */
++   add_function("texture2DLodEXT",
++                _texture(ir_txl, ext_shader_texture_lod, &glsl_type_builtin_vec4,  &glsl_type_builtin_sampler2D, &glsl_type_builtin_vec2),
++                NULL);
++
++   add_function("texture2DProjLodEXT",
++                _texture(ir_txl, ext_shader_texture_lod, &glsl_type_builtin_vec4,  &glsl_type_builtin_sampler2D, &glsl_type_builtin_vec3, TEX_PROJECT),
++                _texture(ir_txl, ext_shader_texture_lod, &glsl_type_builtin_vec4,  &glsl_type_builtin_sampler2D, &glsl_type_builtin_vec4, TEX_PROJECT),
++                NULL);
++
++   add_function("textureCubeLodEXT",
++                _texture(ir_txl, ext_shader_texture_lod, &glsl_type_builtin_vec4,  &glsl_type_builtin_samplerCube, &glsl_type_builtin_vec3),
++                NULL);
++
++   add_function("texture2DGradEXT",
++                _texture(ir_txd, ext_shader_texture_lod, &glsl_type_builtin_vec4,  &glsl_type_builtin_sampler2D, &glsl_type_builtin_vec2),
++                NULL);
++
++   add_function("texture2DProjGradEXT",
++                _texture(ir_txd, ext_shader_texture_lod, &glsl_type_builtin_vec4,  &glsl_type_builtin_sampler2D, &glsl_type_builtin_vec3, TEX_PROJECT),
++                _texture(ir_txd, ext_shader_texture_lod, &glsl_type_builtin_vec4,  &glsl_type_builtin_sampler2D, &glsl_type_builtin_vec4, TEX_PROJECT),
++                NULL);
++
++   add_function("textureCubeGradEXT",
++                _texture(ir_txd, ext_shader_texture_lod, &glsl_type_builtin_vec4,  &glsl_type_builtin_samplerCube, &glsl_type_builtin_vec3),
++                NULL);
++
+    add_function("shadow1DGradARB",
+                 _texture(ir_txd, shader_texture_lod, &glsl_type_builtin_vec4,  &glsl_type_builtin_sampler1DShadow, &glsl_type_builtin_vec3),
+                 NULL);
+diff -ruN a/src/compiler/glsl/glsl_parser_extras.cpp b/src/compiler/glsl/glsl_parser_extras.cpp
+--- a/src/compiler/glsl/glsl_parser_extras.cpp
++++ b/src/compiler/glsl/glsl_parser_extras.cpp
+@@ -845,6 +845,7 @@
+    EXT(EXT_shader_pixel_local_storage),
+    EXT(EXT_shader_realtime_clock),
+    EXT(EXT_shader_samples_identical),
++   EXT(EXT_shader_texture_lod),
+    EXT(EXT_shadow_samplers),
+    EXT(EXT_tessellation_point_size),
+    EXT_AEP(EXT_tessellation_shader),
+diff -ruN a/src/compiler/glsl/glsl_parser_extras.h b/src/compiler/glsl/glsl_parser_extras.h
+--- a/src/compiler/glsl/glsl_parser_extras.h
++++ b/src/compiler/glsl/glsl_parser_extras.h
+@@ -921,6 +921,8 @@
+    bool EXT_shader_realtime_clock_warn;
+    bool EXT_shader_samples_identical_enable;
+    bool EXT_shader_samples_identical_warn;
++   bool EXT_shader_texture_lod_enable;
++   bool EXT_shader_texture_lod_warn;
+    bool EXT_shadow_samplers_enable;
+    bool EXT_shadow_samplers_warn;
+    bool EXT_tessellation_point_size_enable;
 diff -ruN a/src/etnaviv/drm/etnaviv_bo.c b/src/etnaviv/drm/etnaviv_bo.c
 --- a/src/etnaviv/drm/etnaviv_bo.c
 +++ b/src/etnaviv/drm/etnaviv_bo.c
-@@ -25,6 +25,7 @@
+@@ -25,6 +25,8 @@
   */
  
  #include "util/os_mman.h"
 +#include "util/log.h"
++#include "util/os_misc.h"
  #include "util/hash_table.h"
  
  #include "etnaviv_priv.h"
-@@ -62,7 +63,16 @@
+@@ -62,7 +64,16 @@
  		util_vma_heap_free(&bo->dev->address_space, bo->va, bo->size);
  
  	if (bo->map)
@@ -198,7 +273,7 @@ diff -ruN a/src/etnaviv/drm/etnaviv_bo.c b/src/etnaviv/drm/etnaviv_bo.c
  
  	if (bo->handle) {
  		struct drm_gem_close req = {
-@@ -182,6 +192,151 @@
+@@ -182,6 +193,159 @@
  	return bo;
  }
  
@@ -223,6 +298,13 @@ diff -ruN a/src/etnaviv/drm/etnaviv_bo.c b/src/etnaviv/drm/etnaviv_bo.c
 +int etna_riscos_oom_count(void)
 +{
 +	return p_atomic_xchg(&riscos_oom, 0);
++}
++
++/* one refusal the caller can do without (etna_buffer_resource_realloc) */
++void etna_riscos_oom_forget(void)
++{
++	if (p_atomic_read(&riscos_oom) > 0)
++		p_atomic_dec(&riscos_oom);
 +}
 +
 +static int riscos_gem_new(struct etna_device *dev, struct drm_etnaviv_gem_new *req)
@@ -340,6 +422,7 @@ diff -ruN a/src/etnaviv/drm/etnaviv_bo.c b/src/etnaviv/drm/etnaviv_bo.c
 +	p_atomic_set(&bo->refcnt, 1);
 +	bo->dev = etna_device_ref(dev);
 +	p_atomic_inc(&riscos_oom);
++	p_atomic_inc(&riscos_bo_refusals);
 +	mesa_loge_once("the GPU's memory is full: a buffer of %u KB was refused; what needs it "
 +		       "isn't drawn (GL_OUT_OF_MEMORY)", size / 1024);
 +
@@ -350,7 +433,7 @@ diff -ruN a/src/etnaviv/drm/etnaviv_bo.c b/src/etnaviv/drm/etnaviv_bo.c
  /* allocate a new (un-tiled) buffer object */
  struct etna_bo *etna_bo_new(struct etna_device *dev, uint32_t size,
  		uint32_t flags)
-@@ -199,13 +354,23 @@
+@@ -199,13 +363,23 @@
  	req.size = size;
  	ret = drmCommandWriteRead(dev->fd, DRM_ETNAVIV_GEM_NEW,
  			&req, sizeof(req));
@@ -375,7 +458,7 @@ diff -ruN a/src/etnaviv/drm/etnaviv_bo.c b/src/etnaviv/drm/etnaviv_bo.c
  
  	DEBUG_BO("New bo:", bo);
  	VG_BO_ALLOC(bo);
-@@ -299,6 +464,25 @@
+@@ -299,6 +473,25 @@
  	return bo;
  }
  
@@ -401,7 +484,7 @@ diff -ruN a/src/etnaviv/drm/etnaviv_bo.c b/src/etnaviv/drm/etnaviv_bo.c
  /* destroy a buffer object */
  void etna_bo_del(struct etna_bo *bo)
  {
-@@ -398,15 +582,25 @@
+@@ -398,15 +591,25 @@
  		if (ret)
  			return NULL;
  
@@ -427,7 +510,7 @@ diff -ruN a/src/etnaviv/drm/etnaviv_bo.c b/src/etnaviv/drm/etnaviv_bo.c
  	}
  
  	return bo->map;
-@@ -419,6 +613,11 @@
+@@ -419,6 +622,11 @@
  		.op = op,
  	};
  
@@ -439,7 +522,7 @@ diff -ruN a/src/etnaviv/drm/etnaviv_bo.c b/src/etnaviv/drm/etnaviv_bo.c
  	get_abs_timeout(&req.timeout, 5000000000);
  
  	return drmCommandWrite(bo->dev->fd, DRM_ETNAVIV_GEM_CPU_PREP,
-@@ -431,6 +630,11 @@
+@@ -431,6 +639,11 @@
  		.handle = bo->handle,
  	};
  
@@ -451,10 +534,96 @@ diff -ruN a/src/etnaviv/drm/etnaviv_bo.c b/src/etnaviv/drm/etnaviv_bo.c
  	drmCommandWrite(bo->dev->fd, DRM_ETNAVIV_GEM_CPU_FINI,
  			&req, sizeof(req));
  }
+diff -ruN a/src/etnaviv/drm/etnaviv_bo_cache.c b/src/etnaviv/drm/etnaviv_bo_cache.c
+--- a/src/etnaviv/drm/etnaviv_bo_cache.c
++++ b/src/etnaviv/drm/etnaviv_bo_cache.c
+@@ -108,7 +108,8 @@
+ 	return NULL;
+ }
+ 
+-static struct etna_bo *find_in_bucket(struct etna_bo_bucket *bucket, uint32_t flags)
++static struct etna_bo *find_in_bucket(struct etna_bo_bucket *bucket, uint32_t flags,
++    uint32_t size)
+ {
+ 	struct etna_bo *bo = NULL, *tmp;
+ 
+@@ -122,6 +123,12 @@
+ 		if (bo->flags != flags)
+ 			continue;
+ 
++#ifdef __riscos__
++		/* (etna_bo_cache_alloc: big ones aren't rounded up) */
++		if (bo->size < size)
++			continue;
++#endif
++
+ 		/* check if the first BO with matching flags is idle */
+ 		if (etna_bo_is_idle(bo)) {
+ 			list_del(&bo->list);
+@@ -156,8 +163,14 @@
+ 
+ 	/* see if we can be green and recycle: */
+ 	if (bucket) {
++#ifdef __riscos__
++		/* riscos-mesa: 1 MB and more is the size asked for, not the
++		 * bucket's (a 1024x1024 texture with its levels, 5.3 MB, took
++		 * 6): EtnaRender has 256 MB for everything */
++		if (*size < 1024 * 1024)
++#endif
+ 		*size = bucket->size;
+-		bo = find_in_bucket(bucket, flags);
++		bo = find_in_bucket(bucket, flags, *size);
+ 		if (bo) {
+ 			VG_BO_OBTAIN(bo);
+ 			p_atomic_set(&bo->refcnt, 1);
 diff -ruN a/src/etnaviv/drm/etnaviv_cmd_stream.c b/src/etnaviv/drm/etnaviv_cmd_stream.c
 --- a/src/etnaviv/drm/etnaviv_cmd_stream.c
 +++ b/src/etnaviv/drm/etnaviv_cmd_stream.c
-@@ -235,6 +235,18 @@
+@@ -26,6 +26,7 @@
+ 
+ #include <assert.h>
+ #include <stdlib.h>
++#include <time.h>
+ 
+ #include "util/hash_table.h"
+ #include "util/u_math.h"
+@@ -178,18 +179,25 @@
+ 		uint32_t flags)
+ {
+ 	struct etna_cmd_stream_priv *priv = etna_cmd_stream_priv(stream);
+-	uint32_t hash = _mesa_hash_pointer(bo);
+-	struct hash_entry *entry;
+-	uint32_t idx;
++	/* (as Mesa 26.3: a buffer remembers its place in the job, checked, so
++	 * the table is searched once a job, not once an address) */
++	uint32_t idx = *(volatile uint32_t *)&bo->idx;
++
++	if (unlikely(idx >= priv->nr_bos || priv->bos[idx] != bo)) {
++		uint32_t hash = _mesa_hash_pointer(bo);
++		struct hash_entry *entry;
+ 
+-	entry = _mesa_hash_table_search_pre_hashed(priv->bo_table, hash, bo);
++		entry = _mesa_hash_table_search_pre_hashed(priv->bo_table, hash, bo);
+ 
+-	if (entry) {
+-		idx = (uint32_t)(uintptr_t)entry->data;
+-	} else {
+-		idx = append_bo(stream, bo);
+-		_mesa_hash_table_insert_pre_hashed(priv->bo_table, hash, bo,
+-			(void *)(uintptr_t)idx);
++		if (entry) {
++			idx = (uint32_t)(uintptr_t)entry->data;
++		} else {
++			idx = append_bo(stream, bo);
++			_mesa_hash_table_insert_pre_hashed(priv->bo_table, hash, bo,
++				(void *)(uintptr_t)idx);
++		}
++
++		bo->idx = idx;
+ 	}
+ 
+ 	if (flags & ETNA_RELOC_READ)
+@@ -235,6 +243,18 @@
  	    in_fence_fd == -1 && !priv->submit.nr_pmrs)
  		is_noop = true;
  
@@ -472,6 +641,26 @@ diff -ruN a/src/etnaviv/drm/etnaviv_cmd_stream.c b/src/etnaviv/drm/etnaviv_cmd_s
 +
  	if (likely(!is_noop)) {
  		int ret;
+ 
+@@ -254,6 +274,19 @@
+ 
+ 	_mesa_hash_table_clear(priv->bo_table, NULL);
+ 
++#ifdef __riscos__
++	/* riscos-mesa: the buffers kept for reuse are given back when they're
++	 * old, not only when another is freed: a page that had loaded kept
++	 * what loading it left */
++	{
++		struct timespec now;
++		clock_gettime(CLOCK_MONOTONIC_COARSE, &now);
++		simple_mtx_lock(&etna_device_lock);
++		etna_bo_cache_cleanup(&gpu->dev->bo_cache, now.tv_sec);
++		simple_mtx_unlock(&etna_device_lock);
++	}
++#endif
++
+ 	if (out_fence_fd)
+ 		*out_fence_fd = fence_fd;
  
 diff -ruN a/src/etnaviv/drm/etnaviv_device.c b/src/etnaviv/drm/etnaviv_device.c
 --- a/src/etnaviv/drm/etnaviv_device.c
@@ -501,7 +690,7 @@ diff -ruN a/src/etnaviv/drm/etnaviv_drmif.h b/src/etnaviv/drm/etnaviv_drmif.h
  
  
  /* pipe functions:
-@@ -133,6 +136,15 @@
+@@ -133,6 +136,16 @@
  		uint32_t size, uint32_t flags);
  struct etna_bo *etna_bo_from_name(struct etna_device *dev, uint32_t name);
  struct etna_bo *etna_bo_from_dmabuf(struct etna_device *dev, int fd);
@@ -513,6 +702,7 @@ diff -ruN a/src/etnaviv/drm/etnaviv_drmif.h b/src/etnaviv/drm/etnaviv_drmif.h
 +int etna_bo_is_stand_in(struct etna_bo *bo);
 +/* how many, since this was last asked */
 +int etna_riscos_oom_count(void);
++void etna_riscos_oom_forget(void);
 +#endif
  struct etna_bo *etna_bo_ref(struct etna_bo *bo);
  void etna_bo_del(struct etna_bo *bo);
@@ -542,7 +732,11 @@ diff -ruN a/src/etnaviv/drm/etnaviv_gpu.c b/src/etnaviv/drm/etnaviv_gpu.c
 diff -ruN a/src/etnaviv/drm/etnaviv_priv.h b/src/etnaviv/drm/etnaviv_priv.h
 --- a/src/etnaviv/drm/etnaviv_priv.h
 +++ b/src/etnaviv/drm/etnaviv_priv.h
-@@ -115,6 +115,9 @@
+@@ -112,9 +112,13 @@
+ 	uint32_t        flags;
+ 	uint32_t        name;           /* flink global handle (DRI2 name) */
+ 	uint32_t        va;             /* GPU virtual address */
++	uint32_t        idx;            /* (26.3) its place in the last job that named it: bo2idx */
  	int		refcnt;
  
  	int reuse;
@@ -552,7 +746,7 @@ diff -ruN a/src/etnaviv/drm/etnaviv_priv.h b/src/etnaviv/drm/etnaviv_priv.h
  	struct list_head list;   /* bucket-list entry */
  	time_t free_time;        /* time when added to bucket-list */
  };
-@@ -208,6 +211,19 @@
+@@ -208,6 +212,19 @@
  
  #define VOID2U64(x) ((uint64_t)(unsigned long)(x))
  
@@ -572,7 +766,7 @@ diff -ruN a/src/etnaviv/drm/etnaviv_priv.h b/src/etnaviv/drm/etnaviv_priv.h
  static inline void get_abs_timeout(struct drm_etnaviv_timespec *tv, uint64_t ns)
  {
  	struct timespec t;
-@@ -219,6 +235,7 @@
+@@ -219,6 +236,7 @@
  		tv->tv_sec++;
  	}
  }
@@ -580,6 +774,200 @@ diff -ruN a/src/etnaviv/drm/etnaviv_priv.h b/src/etnaviv/drm/etnaviv_priv.h
  
  #if HAVE_VALGRIND
  #  include <memcheck.h>
+diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_clear_blit.c b/src/gallium/drivers/etnaviv/etnaviv_clear_blit.c
+--- a/src/gallium/drivers/etnaviv/etnaviv_clear_blit.c
++++ b/src/gallium/drivers/etnaviv/etnaviv_clear_blit.c
+@@ -42,6 +42,7 @@
+ #include "util/compiler.h"
+ #include "util/u_blitter.h"
+ #include "util/u_dump.h"
++#include "util/u_gen_mipmap.h"
+ #include "util/u_inlines.h"
+ #include "util/u_memory.h"
+ #include "util/u_surface.h"
+@@ -237,6 +238,157 @@
+                                     stencil, dstx, dsty, width, height);
+ }
+ 
++#ifdef __riscos__
++/* riscos-mesa: the GC2000's pixel engine can't draw into a texture's layout,
++ * nor its texture unit read what the pixel engine draws: a texture that is
++ * drawn into once keeps a second whole copy (rsc->render) as long as it
++ * lives, and one that is then read keeps a third (render->texture). With
++ * EtnaRender's 256 MB a page of mipmapped textures ran out.
++ *
++ * So a level copied from one texture to another of the same format (what
++ * st_finalize_texture does with level 0) goes through the resolve engine,
++ * which writes the texture's own layout: no second copy, no drawing. */
++static bool
++riscos_copy_region_rs(struct pipe_context *pctx, struct pipe_resource *dst,
++                      unsigned dst_level, unsigned dstx, unsigned dsty,
++                      unsigned dstz, struct pipe_resource *src,
++                      unsigned src_level, const struct pipe_box *src_box)
++{
++   struct etna_context *ctx = etna_context(pctx);
++   struct etna_resource *s = etna_resource(src), *d = etna_resource(dst);
++   struct pipe_blit_info blit = {};
++
++   if (!ctx->screen->specs.pe_multitiled || ctx->screen->specs.use_blt ||
++       src == dst || src->format != dst->format ||
++       src->nr_samples > 1 || dst->nr_samples > 1 ||
++       util_format_is_compressed(src->format) ||
++       util_format_is_depth_or_stencil(src->format) ||
++       format_is_128bit(src->format) ||
++       etna_format_needs_yuv_tiler(src->format) ||
++       s->shared || d->shared || s->render || s->texture || d->render || d->texture ||
++       src_box->depth != 1 || src_box->x || src_box->y || dstx || dsty)
++      return false;
++
++   /* whole levels, and none so small that the processor would copy it */
++   if (src_box->width != u_minify(src->width0, src_level) ||
++       src_box->height != u_minify(src->height0, src_level) ||
++       src_box->width != u_minify(dst->width0, dst_level) ||
++       src_box->height != u_minify(dst->height0, dst_level) ||
++       src_box->width < 16 || src_box->height < 16)
++      return false;
++
++   blit.mask = util_format_get_mask(dst->format);
++   blit.filter = PIPE_TEX_FILTER_NEAREST;
++   blit.src.resource = src;
++   blit.src.format = src->format;
++   blit.src.level = src_level;
++   blit.src.box = *src_box;
++   blit.dst.resource = dst;
++   blit.dst.format = dst->format;
++   blit.dst.level = dst_level;
++   blit.dst.box = *src_box;
++   blit.dst.box.z = dstz;
++
++   if (!ctx->blit(pctx, &blit))
++      return false;
++
++   ctx->dirty |= ETNA_DIRTY_TEXTURE_CACHES;
++   return true;
++}
++
++/* riscos-mesa: glGenerateMipmap. Each level is drawn, from the one before it
++ * in the texture itself, into a scratch texture that begins at the second
++ * level (a quarter of the size) and is copied to the texture by the resolve
++ * engine before the next is drawn. So neither rsc->render nor
++ * render->texture is made. */
++static bool
++riscos_generate_mipmap(struct pipe_context *pctx, struct pipe_resource *prsc,
++                       enum pipe_format format, unsigned base_level,
++                       unsigned last_level, unsigned first_layer,
++                       unsigned last_layer)
++{
++   struct etna_context *ctx = etna_context(pctx);
++   struct etna_resource *rsc = etna_resource(prsc);
++   struct pipe_resource templat, *scratch = NULL;
++   unsigned layout = ETNA_LAYOUT_TILED | ETNA_LAYOUT_BIT_MULTI;
++   unsigned done = base_level;
++
++   if (rsc->shared || rsc->texture || rsc->layout != ETNA_LAYOUT_TILED ||
++       prsc->target == PIPE_TEXTURE_3D || prsc->nr_samples > 1 ||
++       util_format_is_depth_or_stencil(format) ||
++       util_format_is_compressed(format) || format_is_128bit(format) ||
++       util_format_is_pure_integer(format) ||
++       util_format_get_blocksize(format) != util_format_get_blocksize(prsc->format) ||
++       !pctx->screen->is_format_supported(pctx->screen, format, prsc->target, 0, 0,
++                                          PIPE_BIND_SAMPLER_VIEW | PIPE_BIND_RENDER_TARGET))
++      goto draw;
++
++   /* what the program drew into the level they're made from */
++   if (rsc->render &&
++       etna_resource_level_newer(&etna_resource(rsc->render)->levels[base_level],
++                                 &rsc->levels[base_level]))
++      etna_copy_resource(pctx, prsc, rsc->render, base_level, base_level, false);
++
++   if (ctx->screen->specs.can_supertile)
++      layout |= ETNA_LAYOUT_BIT_SUPER;
++
++   templat = *prsc;
++   templat.target = PIPE_TEXTURE_2D;
++   templat.width0 = u_minify(prsc->width0, base_level + 1);
++   templat.height0 = u_minify(prsc->height0, base_level + 1);
++   templat.depth0 = templat.array_size = 1;
++   templat.last_level = last_level - base_level - 1;
++   templat.bind = PIPE_BIND_RENDER_TARGET;
++   scratch = etna_resource_alloc(pctx->screen, layout, DRM_FORMAT_MOD_LINEAR, &templat);
++   if (!scratch)
++      goto draw;
++
++   for (unsigned level = base_level + 1; level <= last_level; level++) {
++      for (unsigned z = first_layer; z <= last_layer; z++) {
++         struct pipe_blit_info blit = {};
++
++         blit.mask = PIPE_MASK_RGBA;
++         blit.filter = PIPE_TEX_FILTER_LINEAR;
++         blit.src.resource = prsc;
++         blit.dst.resource = scratch;
++         blit.src.format = blit.dst.format = format;
++         blit.src.level = level - 1;
++         blit.dst.level = level - base_level - 1;
++         blit.src.box.width = u_minify(prsc->width0, level - 1);
++         blit.src.box.height = u_minify(prsc->height0, level - 1);
++         blit.dst.box.width = u_minify(prsc->width0, level);
++         blit.dst.box.height = u_minify(prsc->height0, level);
++         blit.src.box.depth = blit.dst.box.depth = 1;
++         blit.src.box.z = z;
++         pctx->blit(pctx, &blit);
++
++         blit.mask = util_format_get_mask(prsc->format);
++         blit.filter = PIPE_TEX_FILTER_NEAREST;
++         blit.src.resource = scratch;
++         blit.dst.resource = prsc;
++         blit.src.format = blit.dst.format = prsc->format;
++         blit.src.level = blit.dst.level;
++         blit.dst.level = level;
++         blit.src.box = blit.dst.box;
++         blit.dst.box.z = z;
++         if (!ctx->blit(pctx, &blit))
++            goto draw;          /* (from the last whole level) */
++
++         ctx->dirty |= ETNA_DIRTY_TEXTURE_CACHES;
++      }
++      done = level;
++   }
++
++   pipe_resource_reference(&scratch, NULL);
++   return true;
++
++draw:
++   pipe_resource_reference(&scratch, NULL);
++   return util_gen_mipmap(pctx, prsc, format, done, last_level,
++                          first_layer, last_layer, PIPE_TEX_FILTER_LINEAR);
++}
++#endif
++
+ static void
+ etna_resource_copy_region(struct pipe_context *pctx, struct pipe_resource *dst,
+                           unsigned dst_level, unsigned dstx, unsigned dsty,
+@@ -245,6 +397,13 @@
+ {
+    struct etna_context *ctx = etna_context(pctx);
+ 
++#ifdef __riscos__
++   if (src->target != PIPE_BUFFER && dst->target != PIPE_BUFFER &&
++       riscos_copy_region_rs(pctx, dst, dst_level, dstx, dsty, dstz,
++                             src, src_level, src_box))
++      return;
++#endif
++
+    if (src->target != PIPE_BUFFER && dst->target != PIPE_BUFFER &&
+        util_blitter_is_copy_supported(ctx->blitter, dst, src)) {
+       etna_blit_save_state(ctx, false);
+@@ -437,6 +596,10 @@
+    pctx->clear_depth_stencil = etna_clear_depth_stencil;
+    pctx->resource_copy_region = etna_resource_copy_region;
+    pctx->flush_resource = etna_flush_resource;
++#ifdef __riscos__
++   if (screen->base.caps.generate_mipmap)
++      pctx->generate_mipmap = riscos_generate_mipmap;
++#endif
+ 
+    if (screen->specs.use_blt)
+       etna_clear_blit_blt_init(pctx);
 diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_compiler_nir.c b/src/gallium/drivers/etnaviv/etnaviv_compiler_nir.c
 --- a/src/gallium/drivers/etnaviv/etnaviv_compiler_nir.c
 +++ b/src/gallium/drivers/etnaviv/etnaviv_compiler_nir.c
@@ -631,39 +1019,312 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_context.c b/src/gallium/drivers/
  static inline void
  etna_emit_nop_with_data(struct etna_cmd_stream *stream, uint32_t value)
  {
-@@ -334,6 +344,7 @@
+@@ -138,36 +148,6 @@
+    FREE(pctx);
+ }
+ 
+-/* Update render state where needed based on draw operation */
+-static void
+-etna_update_state_for_draw(struct etna_context *ctx, const struct pipe_draw_info *info)
+-{
+-   /* Handle primitive restart:
+-    * - If not an indexed draw, we don't care about the state of the primitive restart bit.
+-    * - Otherwise, set the bit in INDEX_STREAM_CONTROL in the index buffer state
+-    *   accordingly
+-    * - If the value of the INDEX_STREAM_CONTROL register changed due to this, or
+-    *   primitive restart is enabled and the restart index changed, mark the index
+-    *   buffer state as dirty
+-    */
+-
+-   if (info->index_size) {
+-      uint32_t new_control = ctx->index_buffer.FE_INDEX_STREAM_CONTROL;
+-
+-      if (info->primitive_restart)
+-         new_control |= VIVS_FE_INDEX_STREAM_CONTROL_PRIMITIVE_RESTART;
+-      else
+-         new_control &= ~VIVS_FE_INDEX_STREAM_CONTROL_PRIMITIVE_RESTART;
+-
+-      if (ctx->index_buffer.FE_INDEX_STREAM_CONTROL != new_control ||
+-          (info->primitive_restart && ctx->index_buffer.FE_PRIMITIVE_RESTART_INDEX != info->restart_index)) {
+-         ctx->index_buffer.FE_INDEX_STREAM_CONTROL = new_control;
+-         ctx->index_buffer.FE_PRIMITIVE_RESTART_INDEX = info->restart_index;
+-         ctx->dirty |= ETNA_DIRTY_INDEX_BUFFER;
+-      }
+-   }
+-}
+-
+ static bool
+ etna_get_vs(struct etna_context *ctx, struct etna_shader_key* const key)
+ {
+@@ -195,11 +175,16 @@
+ {
+    const struct etna_shader_variant *old = ctx->shader.fs;
+ 
+-   /* update the key if we need to run nir_lower_sample_tex_compare(..). */
+-   if (ctx->screen->info->halti < 2 &&
+-       (ctx->dirty & (ETNA_DIRTY_SAMPLERS | ETNA_DIRTY_SAMPLER_VIEWS))) {
++   /* update the key if we need to run nir_lower_sample_tex_compare(..).
++    * (riscos-mesa: whether or not the samplers have just changed, as in Mesa
++    * 26.3. Only then, the next draw with the same sampler had a key without
++    * it: a shader that didn't compare, so wrong shadows) */
++   if (ctx->screen->info->halti < 2) {
+ 
+       for (unsigned int i = 0; i < ctx->num_fragment_sampler_views; i++) {
++         if (!ctx->sampler[i] || !ctx->sampler_view[i])
++            continue;
++
+          if (ctx->sampler[i]->compare_mode == PIPE_TEX_COMPARE_NONE)
+             continue;
+ 
+@@ -334,6 +319,8 @@
     ctx->dirty_sampler_views = ~0L;
     ctx->prev_active_samplers = ~0L;
     ctx->needs_gpu_state_reset = false;
 +   ctx->riscos_uniform_count[0] = ctx->riscos_uniform_count[1] = -1;
++   ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR.bo = NULL;
     ctx->alpha_coverage_dither_emitted = false;
  }
  
-@@ -422,10 +433,8 @@
+@@ -342,6 +329,75 @@
+               unsigned drawid_offset,
+               const struct pipe_draw_indirect_info *indirect,
+               const struct pipe_draw_start_count_bias *draws,
++              unsigned num_draws);
++
++/* riscos-mesa: instanced drawing for GPUs before HALTI2, which have neither
++ * instance counts nor divisors: a draw for each instance, with the buffers
++ * that have a divisor (their stride is 0) moved on between them. Each draw is
++ * a whole one, so it can start a new job where the last ran out of room, and
++ * emits only what changed. */
++static void
++etna_draw_instances(struct pipe_context *pctx, const struct pipe_draw_info *info,
++                    unsigned drawid_offset,
++                    const struct pipe_draw_start_count_bias *draw)
++{
++   struct etna_context *ctx = etna_context(pctx);
++   const struct compiled_vertex_elements_state *ve = ctx->vertex_elements;
++   struct etna_vertexbuf_state *so = &ctx->vertex_buffer;
++   struct pipe_draw_info one = *info;
++   struct pipe_draw_start_count_bias d = *draw;
++   struct pipe_resource *indexbuf = NULL;
++   const uint32_t moving = ve ? ve->instanced_buffers & so->enabled_mask : 0;
++
++   one.instance_count = 1;
++   one.start_instance = 0;
++
++   /* The program's own indices are uploaded once, not for every instance */
++   if (info->index_size && info->has_user_indices) {
++      unsigned offset = 0;
++
++      if (!util_upload_index_buffer(pctx, info, draw, &indexbuf, &offset, 4)) {
++         BUG("Index buffer upload failed.");
++         return;
++      }
++      one.has_user_indices = false;
++      one.index.resource = indexbuf;
++      d.start = (offset + draw->start * info->index_size) / info->index_size;
++   }
++
++   for (unsigned n = 0; n < info->instance_count; n++) {
++      u_foreach_bit(i, moving) {
++         struct etna_reloc *base = &so->cvb[i].FE_VERTEX_STREAM_BASE_ADDR;
++         const uint32_t offset = so->vb[i].buffer_offset +
++            (info->start_instance + n / ve->NFE_VERTEX_STREAMS_VERTEX_DIVISOR[i]) *
++            ve->instance_stride[i];
++
++         if (base->offset != offset) {
++            base->offset = offset;
++            ctx->dirty |= ETNA_DIRTY_VERTEX_BUFFERS;
++         }
++      }
++
++      etna_draw_vbo(pctx, &one, drawid_offset, NULL, &d, 1);
++   }
++
++   u_foreach_bit(i, moving) {
++      struct etna_reloc *base = &so->cvb[i].FE_VERTEX_STREAM_BASE_ADDR;
++
++      if (base->offset != so->vb[i].buffer_offset) {
++         base->offset = so->vb[i].buffer_offset;
++         ctx->dirty |= ETNA_DIRTY_VERTEX_BUFFERS;
++      }
++   }
++
++   pipe_resource_reference(&indexbuf, NULL);
++}
++
++static void
++etna_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
++              unsigned drawid_offset,
++              const struct pipe_draw_indirect_info *indirect,
++              const struct pipe_draw_start_count_bias *draws,
+               unsigned num_draws)
+ {
+    if (num_draws > 1) {
+@@ -352,6 +408,12 @@
+    if (!indirect && (!draws[0].count || !info->instance_count))
        return;
+ 
++   if (!indirect && etna_context(pctx)->screen->info->halti < 2 &&
++       (info->instance_count > 1 || info->start_instance)) {
++      etna_draw_instances(pctx, info, drawid_offset, &draws[0]);
++      return;
++   }
++
+    AUTO_CLEAR_DRAW_FLAG(etna_context(pctx));
+ 
+    struct etna_context *ctx = etna_context(pctx);
+@@ -387,52 +449,71 @@
+       return;
+    }
+ 
+-   struct etna_shader_key key = {
+-      .front_ccw = ctx->rasterizer->front_ccw,
+-      .sprite_coord_enable = ctx->rasterizer->sprite_coord_enable,
+-      .sprite_coord_yinvert = !!ctx->rasterizer->sprite_coord_mode,
+-   };
+-
+-   if (screen->info->halti >= 5)
+-      key.flatshade = ctx->rasterizer->flatshade;
+-
+-   /* On LINEAR_PE GPUs rendering directly to a linear shared resource,
+-    * use shader-based R/B swap so bytes in memory have the correct order
+-    * for external consumers. This avoids a dedicated flush-time blit.
+-    * Per-RT bitmask so MRT with mixed shared/non-shared targets works. */
+-   if (VIV_FEATURE(screen, ETNA_FEATURE_LINEAR_PE)) {
+-      for (i = 0; i < pfb->nr_cbufs; i++) {
+-         if (pfb->cbufs[i].texture) {
+-            struct etna_resource *rsc = etna_resource(pfb->cbufs[i].texture);
+-            if (rsc->shared && rsc->layout == ETNA_LAYOUT_LINEAR &&
+-                translate_pe_format_rb_swap(pfb->cbufs[i].format)) {
+-               key.frag_rb_swap |= (1 << i);
++   /* (as Mesa 26.3: the shaders are looked up only when something their key
++    * is made from has changed) */
++   if (ctx->dirty & (ETNA_DIRTY_SHADER | ETNA_DIRTY_RASTERIZER |
++                     ETNA_DIRTY_FRAMEBUFFER | ETNA_DIRTY_SAMPLERS |
++                     ETNA_DIRTY_SAMPLER_VIEWS) ||
++       VIV_FEATURE(screen, ETNA_FEATURE_LINEAR_PE)) {
++      struct etna_shader_key *key = &ctx->shader.key;
++
++      memset(key, 0, sizeof(*key));
++      key->front_ccw = ctx->rasterizer->front_ccw;
++      key->sprite_coord_enable = ctx->rasterizer->sprite_coord_enable;
++      key->sprite_coord_yinvert = !!ctx->rasterizer->sprite_coord_mode;
++
++      if (screen->info->halti >= 5)
++         key->flatshade = ctx->rasterizer->flatshade;
++
++      /* On LINEAR_PE GPUs rendering directly to a linear shared resource,
++       * use shader-based R/B swap so bytes in memory have the correct order
++       * for external consumers. This avoids a dedicated flush-time blit.
++       * Per-RT bitmask so MRT with mixed shared/non-shared targets works. */
++      if (VIV_FEATURE(screen, ETNA_FEATURE_LINEAR_PE)) {
++         for (i = 0; i < pfb->nr_cbufs; i++) {
++            if (pfb->cbufs[i].texture) {
++               struct etna_resource *rsc = etna_resource(pfb->cbufs[i].texture);
++               if (rsc->shared && rsc->layout == ETNA_LAYOUT_LINEAR &&
++                   translate_pe_format_rb_swap(pfb->cbufs[i].format)) {
++                  key->frag_rb_swap |= (1 << i);
++               }
+             }
+          }
+       }
+-   }
+ 
+-   key.rt_is_128bit = ctx->framebuffer_s.rt_is_128bit;
+-   key.has_128bit_rt = !!key.rt_is_128bit;
+-   for (i = 0; i < ARRAY_SIZE(key.rt_companion); i++)
+-      key.rt_companion[i] = ctx->framebuffer_s.rt_companion[i];
++      key->rt_is_128bit = ctx->framebuffer_s.rt_is_128bit;
++      key->has_128bit_rt = !!key->rt_is_128bit;
++      for (i = 0; i < ARRAY_SIZE(key->rt_companion); i++)
++         key->rt_companion[i] = ctx->framebuffer_s.rt_companion[i];
+ 
+-   if (!etna_get_vs(ctx, &key) || !etna_get_fs(ctx, &key)) {
+-      BUG("compiled shaders are not okay");
+-      return;
++      if (!etna_get_vs(ctx, key) || !etna_get_fs(ctx, key)) {
++         BUG("compiled shaders are not okay");
++         return;
++      }
     }
  
 -   /* Update any derived state */
 -   if (!etna_state_update(ctx))
 -      return;
 -
+-   u_foreach_bit(i, ctx->active_sampler_views) {
++   const struct etna_shader *bind_vs = ctx->shader.bind_vs;
++   const struct etna_shader *bind_fs = ctx->shader.bind_fs;
++   uint32_t used_views = 0;
++
++   if (bind_fs)
++      used_views |= bind_fs->textures_used;
++   if (bind_vs)
++      used_views |= bind_vs->textures_used << screen->specs.vertex_sampler_offset;
++
 +   /* (riscos-mesa: before etna_state_update, as in Mesa 26.3: it can change
-+    * the tile status that is derived there) */
-    u_foreach_bit(i, ctx->active_sampler_views) {
++    * the tile status that is derived there. Only what the shaders read) */
++   u_foreach_bit(i, ctx->active_sampler_views & used_views) {
        /* If a texture was modified since the last update, we need to clear the
         * texture cache and possibly resolve TS or a sampler compatible sibling.
-@@ -433,6 +442,10 @@
+        */
        etna_update_sampler_source(ctx->sampler_view[i], i);
     }
  
 +   /* Update any derived state */
-+   if (!etna_state_update(ctx))
++   if (ctx->dirty && !etna_state_update(ctx))
 +      return;
 +
     /* Now that we know which states need to be emitted for this draw, reserve
      * the space for them in the cmdstream. This will possibly cause a flush of
      * the context, so this needs to be done before mutating any of the state
-@@ -498,6 +511,11 @@
+@@ -461,22 +542,33 @@
+       /* Add start to index offset, when rendering indexed */
+       index_offset += draws[0].start * info->index_size;
+ 
+-      ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR.bo = etna_buffer_resource(indexbuf)->bo;
+-      ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR.offset = index_offset;
+-      ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR.flags = ETNA_RELOC_READ;
+-      ctx->index_buffer.FE_INDEX_STREAM_CONTROL = translate_index_size(info->index_size);
++      struct etna_bo *bo = etna_buffer_resource(indexbuf)->bo;
++      uint32_t control = translate_index_size(info->index_size);
+ 
+-      if (!ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR.bo) {
++      if (!bo) {
+          BUG("Unsupported or no index buffer");
+          return;
+       }
+-   } else {
+-      ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR.bo = 0;
+-      ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR.offset = 0;
+-      ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR.flags = 0;
+-      ctx->index_buffer.FE_INDEX_STREAM_CONTROL = 0;
++
++      if (info->primitive_restart)
++         control |= VIVS_FE_INDEX_STREAM_CONTROL_PRIMITIVE_RESTART;
++
++      /* (as Mesa 26.3: sent only when it changed. The job holds on to every
++       * buffer it names, and etna_reset_gpu_state forgets this one, so the
++       * pointer can't be a new buffer at an old address) */
++      if (ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR.bo != bo ||
++          ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR.offset != index_offset ||
++          ctx->index_buffer.FE_INDEX_STREAM_CONTROL != control ||
++          (info->primitive_restart &&
++           ctx->index_buffer.FE_PRIMITIVE_RESTART_INDEX != info->restart_index)) {
++         ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR.bo = bo;
++         ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR.offset = index_offset;
++         ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR.flags = ETNA_RELOC_READ;
++         ctx->index_buffer.FE_INDEX_STREAM_CONTROL = control;
++         ctx->index_buffer.FE_PRIMITIVE_RESTART_INDEX = info->restart_index;
++         ctx->dirty |= ETNA_DIRTY_INDEX_BUFFER;
++      }
+    }
+-   ctx->dirty |= ETNA_DIRTY_INDEX_BUFFER;
+ 
+    /*
+     * Figure out the buffers/features we need:
+@@ -498,6 +590,11 @@
  
           surf = pfb->cbufs[i].texture;
           resource_written(ctx, surf);
@@ -675,7 +1336,29 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_context.c b/src/gallium/drivers/
        }
     }
  
-@@ -590,6 +608,9 @@
+@@ -514,6 +611,11 @@
+       /* Mark VBOs as being read */
+       u_foreach_bit(i, ctx->vertex_buffer.enabled_mask) {
+          assert(!ctx->vertex_buffer.vb[i].is_user_buffer);
++         /* (another context may have replaced its memory:
++          * etna_buffer_resource_realloc) */
++         if (ctx->vertex_buffer.vb[i].buffer.resource)
++            ctx->vertex_buffer.cvb[i].FE_VERTEX_STREAM_BASE_ADDR.bo =
++               etna_buffer_resource(ctx->vertex_buffer.vb[i].buffer.resource)->bo;
+          resource_read(ctx, ctx->vertex_buffer.vb[i].buffer.resource);
+       }
+    }
+@@ -552,9 +654,6 @@
+    ctx->stats.prims_generated += u_reduced_prims_for_vertices(info->mode, draws[0].count);
+    ctx->stats.draw_calls++;
+ 
+-   /* Update state for this draw operation */
+-   etna_update_state_for_draw(ctx, info);
+-
+    /* First, sync state, then emit DRAW_PRIMITIVES or DRAW_INDEXED_PRIMITIVES */
+    etna_emit_state(ctx);
+ 
+@@ -590,6 +689,9 @@
        }
     }
  
@@ -685,7 +1368,16 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_context.c b/src/gallium/drivers/
     if (DBG_ENABLED(ETNA_DBG_DRAW_STALL)) {
        /* Stall the FE after every draw operation.  This allows better
         * debug of GPU hang conditions, as the FE will indicate which
-@@ -683,6 +704,11 @@
+@@ -612,7 +714,7 @@
+           * If the shader swapped R/B, data is in native byte order.
+           * Otherwise it's in PE-internal order (BGRA for RB_SWAP formats). */
+          if (rsc->shared && res == rsc)
+-            rsc->shared_native_order = !!(key.frag_rb_swap & (1 << i));
++            rsc->shared_native_order = !!(ctx->shader.key.frag_rb_swap & (1 << i));
+       }
+    }
+ 
+@@ -683,6 +785,11 @@
        etna_acc_query_resume(aq, ctx);
  
     ctx->needs_gpu_state_reset = true;
@@ -697,7 +1389,7 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_context.c b/src/gallium/drivers/
  }
  
  static void
-@@ -743,6 +769,8 @@
+@@ -743,6 +850,8 @@
     pctx = &ctx->base;
     pctx->priv = ctx;
     pctx->screen = pscreen;
@@ -709,7 +1401,43 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_context.c b/src/gallium/drivers/
 diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_context.h b/src/gallium/drivers/etnaviv/etnaviv_context.h
 --- a/src/gallium/drivers/etnaviv/etnaviv_context.h
 +++ b/src/gallium/drivers/etnaviv/etnaviv_context.h
-@@ -259,6 +259,17 @@
+@@ -30,6 +30,7 @@
+ 
+ #include <stdint.h>
+ 
++#include "etnaviv_shader.h"
+ #include "etnaviv_resource.h"
+ #include "etnaviv_tiling.h"
+ #include "etnaviv_yuv.h"
+@@ -89,6 +90,7 @@
+ };
+ 
+ struct etna_shader_state {
++   struct etna_shader_key key;   /* (26.3) of vs and fs */
+    void *bind_vs, *bind_fs;
+    struct etna_shader_variant *vs, *fs;
+ };
+@@ -176,7 +178,7 @@
+       ETNA_DIRTY_FRAMEBUFFER     = (1 << 10),
+       ETNA_DIRTY_SCISSOR         = (1 << 11),
+       ETNA_DIRTY_SAMPLER_VIEWS   = (1 << 12),
+-      ETNA_DIRTY_CONSTBUF        = (1 << 13),
++      ETNA_DIRTY_CONSTBUF_VS     = (1 << 13),
+       ETNA_DIRTY_VERTEX_BUFFERS  = (1 << 14),
+       ETNA_DIRTY_INDEX_BUFFER    = (1 << 15),
+       ETNA_DIRTY_SHADER          = (1 << 16),
+@@ -186,7 +188,9 @@
+       ETNA_DIRTY_SCISSOR_CLIP    = (1 << 20),
+       ETNA_DIRTY_SHADER_CACHES   = (1 << 21),
+       ETNA_DIRTY_STREAMOUT       = (1 << 22),
+-      ETNA_DIRTY_STREAMOUT_CMD   = (1 << 23)
++      ETNA_DIRTY_STREAMOUT_CMD   = (1 << 23),
++      ETNA_DIRTY_CONSTBUF_FS     = (1 << 24),
++      ETNA_DIRTY_CONSTBUF        = ETNA_DIRTY_CONSTBUF_VS | ETNA_DIRTY_CONSTBUF_FS
+    } dirty;
+ 
+    struct slab_child_pool transfer_pool;
+@@ -259,6 +263,17 @@
      * pipe_blit_info has no driver-private field to carry this through. */
     bool blit_rb_swap;
     bool needs_gpu_state_reset;
@@ -824,11 +1552,14 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_emit.c b/src/gallium/drivers/etn
  void
  etna_emit_state(struct etna_context *ctx)
  {
-@@ -249,9 +288,25 @@
+@@ -249,9 +288,32 @@
     struct etna_screen *screen = ctx->screen;
     unsigned ccw = ctx->rasterizer->front_ccw;
  
--
++   if (!ctx->dirty && !ctx->dirty_sampler_views &&
++       likely(!DBG_ENABLED(ETNA_DBG_CFLUSH_ALL)))
++      return;
+ 
     uint32_t dirty = ctx->dirty;
  
 +   /* RISC OS (riscos-mesa): uniforms that changed in name only (a draw with
@@ -838,20 +1569,23 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_emit.c b/src/gallium/drivers/etn
 +    * all are written, as upstream. */
 +   int riscos_vs_diff = -1, riscos_fs_diff = -1;
 +   if ((dirty & ETNA_DIRTY_CONSTBUF) && !(dirty & ETNA_DIRTY_SHADER)) {
-+      riscos_vs_diff = riscos_uniforms_differ(ctx, 0, ctx->shader.vs,
-+                                              ctx->constant_buffer[MESA_SHADER_VERTEX].cb);
-+      riscos_fs_diff = riscos_uniforms_differ(ctx, 1, ctx->shader.fs,
-+                                              ctx->constant_buffer[MESA_SHADER_FRAGMENT].cb);
-+      if (riscos_vs_diff == 0 && riscos_fs_diff == 0) {
-+         dirty &= ~ETNA_DIRTY_CONSTBUF;
-+         ctx->dirty &= ~ETNA_DIRTY_CONSTBUF;
-+      }
++      if (dirty & ETNA_DIRTY_CONSTBUF_VS)
++         riscos_vs_diff = riscos_uniforms_differ(ctx, 0, ctx->shader.vs,
++                                                 ctx->constant_buffer[MESA_SHADER_VERTEX].cb);
++      if (dirty & ETNA_DIRTY_CONSTBUF_FS)
++         riscos_fs_diff = riscos_uniforms_differ(ctx, 1, ctx->shader.fs,
++                                                 ctx->constant_buffer[MESA_SHADER_FRAGMENT].cb);
++      if (riscos_vs_diff == 0)
++         ctx->dirty &= ~ETNA_DIRTY_CONSTBUF_VS;
++      if (riscos_fs_diff == 0)
++         ctx->dirty &= ~ETNA_DIRTY_CONSTBUF_FS;
++      dirty = ctx->dirty;
 +   }
 +
     /* Pre-processing: see what caches we need to flush before making state changes. */
     uint32_t to_flush = 0, to_flush_separate = 0;
     bool stall_before_flush = false;
-@@ -793,12 +848,18 @@
+@@ -793,12 +855,18 @@
        if (need_steering)
           etna_set_state(stream, VIVS_SH_CONTROL, 0x0);
  
@@ -872,16 +1606,18 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_emit.c b/src/gallium/drivers/etn
  
        if (screen->info->halti >= 5) {
           /* HALTI5 needs to be prompted to pre-fetch shaders */
-@@ -808,15 +869,25 @@
+@@ -807,16 +875,26 @@
+          etna_stall(stream, SYNC_RECIPIENT_RA, SYNC_RECIPIENT_PE);
        }
     } else {
-       if (dirty & (ETNA_DIRTY_CONSTBUF | ctx->shader.vs->uniforms_dirty_bits)) {
+-      if (dirty & (ETNA_DIRTY_CONSTBUF | ctx->shader.vs->uniforms_dirty_bits)) {
 -         if (need_steering)
 -            etna_set_state(stream, VIVS_SH_CONTROL, 0x0);
 -         etna_uniforms_write(ctx, ctx->shader.vs, ctx->constant_buffer[MESA_SHADER_VERTEX].cb);
++      if (dirty & (ETNA_DIRTY_CONSTBUF_VS | ctx->shader.vs->uniforms_dirty_bits)) {
 +         /* (riscos-mesa: worked out above for a uniforms change; for a
 +          * sampler change, now) */
-+         int diff = (dirty & ETNA_DIRTY_CONSTBUF) ? riscos_vs_diff :
++         int diff = (dirty & ETNA_DIRTY_CONSTBUF_VS) ? riscos_vs_diff :
 +            riscos_uniforms_differ(ctx, 0, ctx->shader.vs, ctx->constant_buffer[MESA_SHADER_VERTEX].cb);
 +         if (diff != 0) {
 +            if (need_steering)
@@ -890,11 +1626,12 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_emit.c b/src/gallium/drivers/etn
 +         }
        }
  
-       if (dirty & (ETNA_DIRTY_CONSTBUF | ctx->shader.fs->uniforms_dirty_bits)) {
+-      if (dirty & (ETNA_DIRTY_CONSTBUF | ctx->shader.fs->uniforms_dirty_bits)) {
 -         if (need_steering)
 -            etna_set_state(stream, VIVS_SH_CONTROL, VIVS_SH_CONTROL_PS_UNIFORM);
 -         etna_uniforms_write(ctx, ctx->shader.fs, ctx->constant_buffer[MESA_SHADER_FRAGMENT].cb);
-+         int diff = (dirty & ETNA_DIRTY_CONSTBUF) ? riscos_fs_diff :
++      if (dirty & (ETNA_DIRTY_CONSTBUF_FS | ctx->shader.fs->uniforms_dirty_bits)) {
++         int diff = (dirty & ETNA_DIRTY_CONSTBUF_FS) ? riscos_fs_diff :
 +            riscos_uniforms_differ(ctx, 1, ctx->shader.fs, ctx->constant_buffer[MESA_SHADER_FRAGMENT].cb);
 +         if (diff != 0) {
 +            if (need_steering)
@@ -922,6 +1659,20 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_fence.c b/src/gallium/drivers/et
  struct pipe_fence_handle {
     struct pipe_reference reference;
     struct etna_screen *screen;
+diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_internal.h b/src/gallium/drivers/etnaviv/etnaviv_internal.h
+--- a/src/gallium/drivers/etnaviv/etnaviv_internal.h
++++ b/src/gallium/drivers/etnaviv/etnaviv_internal.h
+@@ -221,6 +221,10 @@
+    unsigned num_buffers;
+    uint32_t NFE_VERTEX_STREAMS_VERTEX_DIVISOR[VIVS_NFE_VERTEX_STREAMS__LEN];
+    uint32_t FE_VERTEX_STREAM_CONTROL[VIVS_NFE_VERTEX_STREAMS__LEN];
++   /* riscos-mesa, before HALTI2 (etna_draw_instances): the buffers with a
++    * divisor, and the stride they step by */
++   uint32_t instanced_buffers;
++   uint16_t instance_stride[VIVS_NFE_VERTEX_STREAMS__LEN];
+ };
+ 
+ /* Compiled context->set_vertex_buffer result */
 diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_resource.c b/src/gallium/drivers/etnaviv/etnaviv_resource.c
 --- a/src/gallium/drivers/etnaviv/etnaviv_resource.c
 +++ b/src/gallium/drivers/etnaviv/etnaviv_resource.c
@@ -957,7 +1708,94 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_resource.c b/src/gallium/drivers
     if (unlikely(!rsc->ts_bo)) {
        BUG("Problem allocating tile status for resource");
        return false;
-@@ -517,7 +535,18 @@
+@@ -403,13 +421,73 @@
+    }
+ }
+ 
++static struct etna_bo *
++etna_buffer_bo_new(struct etna_screen *screen, const struct pipe_resource *prsc)
++{
++   uint32_t flags = DRM_ETNA_GEM_CACHE_WC;
++
++   if (prsc->bind & PIPE_BIND_VERTEX_BUFFER)
++      flags |= DRM_ETNA_GEM_FORCE_MMU;
++
++   return etna_bo_new(screen->dev, pipe_buffer_size(prsc), flags);
++}
++
++/* (as Mesa 26.3) New memory for a buffer whose contents aren't wanted and
++ * whose memory the GPU still uses: jobs that name the old hold on to it.
++ * false: there's none (the caller waits, as before). */
++bool
++etna_buffer_resource_realloc(struct etna_context *ctx,
++                             struct etna_buffer_resource *rsc)
++{
++   struct pipe_resource *prsc = &rsc->base;
++   struct etna_vertexbuf_state *vb = &ctx->vertex_buffer;
++   struct etna_streamout *so = &ctx->streamout;
++   struct etna_bo *bo = etna_buffer_bo_new(ctx->screen, prsc);
++
++   if (!bo)
++      return false;
++#ifdef __riscos__
++   if (etna_bo_is_stand_in(bo)) {
++      etna_bo_del(bo);
++      etna_riscos_oom_forget();
++      return false;
++   }
++#endif
++
++   etna_bo_del(rsc->bo);
++   rsc->bo = bo;
++   util_range_set_empty(&rsc->valid_buffer_range);
++
++   u_foreach_bit(i, vb->enabled_mask) {
++      if (vb->vb[i].buffer.resource == prsc) {
++         vb->cvb[i].FE_VERTEX_STREAM_BASE_ADDR.bo = bo;
++         ctx->dirty |= ETNA_DIRTY_VERTEX_BUFFERS;
++      }
++   }
++
++   for (unsigned stage = 0; stage < ARRAY_SIZE(ctx->constant_buffer); stage++) {
++      u_foreach_bit(i, ctx->constant_buffer[stage].enabled_mask) {
++         if (ctx->constant_buffer[stage].cb[i].buffer == prsc)
++            ctx->dirty |= ETNA_DIRTY_CONSTBUF;
++      }
++   }
++
++   for (unsigned i = 0; i < so->num_targets; i++) {
++      if (so->targets[i] && so->targets[i]->buffer == prsc) {
++         so->TFB_BUFFER_ADDR[i].bo = bo;
++         ctx->dirty |= ETNA_DIRTY_STREAMOUT;
++      }
++   }
++
++   return true;
++}
++
+ static struct pipe_resource *
+ etna_buffer_resource_alloc(struct pipe_screen *pscreen,
+                            const struct pipe_resource *templat)
+ {
+    struct etna_screen *screen = etna_screen(pscreen);
+    uint32_t size = pipe_buffer_size(templat);
+-   uint32_t flags = DRM_ETNA_GEM_CACHE_WC;
+    struct etna_buffer_resource *rsc;
+ 
+    DBG_F(ETNA_DBG_RESOURCE_MSGS,
+@@ -429,10 +507,7 @@
+    pipe_reference_init(&rsc->base.reference, 1);
+    util_range_init(&rsc->valid_buffer_range);
+ 
+-   if (templat->bind & PIPE_BIND_VERTEX_BUFFER)
+-      flags |= DRM_ETNA_GEM_FORCE_MMU;
+-
+-   rsc->bo = etna_bo_new(screen->dev, size, flags);
++   rsc->bo = etna_buffer_bo_new(screen, &rsc->base);
+    if (unlikely(!rsc->bo)) {
+       BUG("Problem allocating video memory for resource");
+       goto free_rsc;
+@@ -517,7 +592,18 @@
        if (unlikely(!rsc->bo))
           goto free_rsc;
     } else {
@@ -990,10 +1828,38 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_resource.h b/src/gallium/drivers
  
     /* only lod 0 used for non-texture buffers */
     /* Layout for surface (tiled, multitiled, split tiled, ...) */
+@@ -293,6 +296,12 @@
+           util_format_get_blocksize(pres->format) == 4;
+ }
+ 
++struct etna_buffer_resource;
++
++bool
++etna_buffer_resource_realloc(struct etna_context *ctx,
++                             struct etna_buffer_resource *rsc);
++
+ struct etna_resource *
+ etna_resource_get_render_compatible(struct pipe_context *pctx,
+                                     struct pipe_resource *prsc);
 diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_screen.c b/src/gallium/drivers/etnaviv/etnaviv_screen.c
 --- a/src/gallium/drivers/etnaviv/etnaviv_screen.c
 +++ b/src/gallium/drivers/etnaviv/etnaviv_screen.c
-@@ -265,6 +265,11 @@
+@@ -238,6 +238,14 @@
+    caps->clear_masked = screen->specs.use_blt &&
+                         VIV_FEATURE(screen, ETNA_FEATURE_BLT_64BPP_MASKED_CLEAR_FIX);
+ 
++   caps->invalidate_buffer = true;       /* (26.3) */
++
++#ifdef __riscos__
++   /* riscos-mesa: riscos_generate_mipmap (etnaviv_clear_blit.c) */
++   if (screen->specs.pe_multitiled && !screen->specs.use_blt)
++      caps->generate_mipmap = true;
++#endif
++
+    /* Memory */
+    caps->constant_buffer_offset_alignment = 256;
+    caps->min_map_buffer_alignment = 4096;
+@@ -265,10 +273,20 @@
     caps->max_stream_output_interleaved_components = 64;
  
     caps->max_vertex_attrib_stride = 128;
@@ -1004,8 +1870,19 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_screen.c b/src/gallium/drivers/e
 +#endif
     caps->max_vertex_element_src_offset = 255;
     caps->max_vertex_buffers = screen->info->gpu.stream_count;
-    caps->vs_instanceid =
-@@ -602,6 +607,15 @@
+-   caps->vs_instanceid =
+-   caps->vertex_element_instance_divisor = VIV_FEATURE(screen, ETNA_FEATURE_HALTI2);
++   caps->vs_instanceid = VIV_FEATURE(screen, ETNA_FEATURE_HALTI2);
++   /* riscos-mesa: before HALTI2 the driver makes a draw for each instance
++    * (etna_draw_instances), with the instanced attributes in streams of
++    * their own. There's no gl_InstanceID. */
++   caps->vertex_element_instance_divisor =
++      VIV_FEATURE(screen, ETNA_FEATURE_HALTI2) ||
++      screen->info->gpu.stream_count > 1;
+ 
+ 
+    /* Texturing. */
+@@ -602,6 +620,15 @@
        }
     }
  
@@ -1021,7 +1898,7 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_screen.c b/src/gallium/drivers/e
     /* Always allowed */
     allowed |=
        usage & (PIPE_BIND_DISPLAY_TARGET | PIPE_BIND_SCANOUT | PIPE_BIND_SHARED);
-@@ -986,6 +1000,11 @@
+@@ -986,6 +1013,11 @@
        bo = etna_bo_from_name(screen->dev, whandle->handle);
     } else if (whandle->type == WINSYS_HANDLE_TYPE_FD) {
        bo = etna_bo_from_dmabuf(screen->dev, whandle->handle);
@@ -1033,10 +1910,34 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_screen.c b/src/gallium/drivers/e
     } else {
        DBG("Attempt to import unsupported handle type %d", whandle->type);
        return NULL;
+diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_shader.c b/src/gallium/drivers/etnaviv/etnaviv_shader.c
+--- a/src/gallium/drivers/etnaviv/etnaviv_shader.c
++++ b/src/gallium/drivers/etnaviv/etnaviv_shader.c
+@@ -552,6 +552,8 @@
+    shader->nir = (pss->type == PIPE_SHADER_IR_NIR) ? pss->ir.nir :
+                   tgsi_to_nir(pss->tokens, pctx->screen, false);
+ 
++   shader->textures_used = shader->nir->info.textures_used[0];
++
+    etna_disk_cache_init_shader_key(compiler, shader);
+ 
+    if (initial_variants_synchronous(ctx)) {
+diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_shader.h b/src/gallium/drivers/etnaviv/etnaviv_shader.h
+--- a/src/gallium/drivers/etnaviv/etnaviv_shader.h
++++ b/src/gallium/drivers/etnaviv/etnaviv_shader.h
+@@ -99,6 +99,8 @@
+ 
+    struct etna_shader_variant *variants;
+ 
++   uint32_t textures_used;  /* (26.3) */
++
+    cache_key cache_key;     /* shader disk-cache key */
+ 
+    /* parallel shader compiles */
 diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_state.c b/src/gallium/drivers/etnaviv/etnaviv_state.c
 --- a/src/gallium/drivers/etnaviv/etnaviv_state.c
 +++ b/src/gallium/drivers/etnaviv/etnaviv_state.c
-@@ -100,7 +100,11 @@
+@@ -100,14 +100,18 @@
  
     assert(index != 0 || cb->user_buffer != NULL);
  
@@ -1049,7 +1950,31 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_state.c b/src/gallium/drivers/et
        struct pipe_constant_buffer *cb = &so->cb[index];
        u_upload_data_ref(pctx->const_uploader, 0, cb->buffer_size, 16, cb->user_buffer, &cb->buffer_offset, &cb->buffer);
        ctx->dirty |= ETNA_DIRTY_SHADER_CACHES;
-@@ -1081,24 +1085,6 @@
+    }
+ 
+    so->enabled_mask |= 1 << index;
+-   ctx->dirty |= ETNA_DIRTY_CONSTBUF;
++   ctx->dirty |= shader == MESA_SHADER_FRAGMENT ? ETNA_DIRTY_CONSTBUF_FS : ETNA_DIRTY_CONSTBUF_VS;
+ }
+ 
+ static void
+@@ -780,6 +784,15 @@
+       else
+          cs->NFE_VERTEX_STREAMS_VERTEX_DIVISOR[buffer_idx] = elements[idx].instance_divisor;
+ 
++      /* riscos-mesa: this GPU has no divisors. The buffer stays at one
++       * instance's data (stride 0) and etna_draw_instances moves it on */
++      if (screen->info->halti < 2 && elements[idx].instance_divisor) {
++         cs->instanced_buffers |= 1 << buffer_idx;
++         cs->instance_stride[buffer_idx] = elements[idx].src_stride;
++         cs->FE_VERTEX_STREAM_CONTROL[buffer_idx] =
++            FE_VERTEX_STREAM_CONTROL_VERTEX_STRIDE(0);
++      }
++
+       buffer_mask |= 1 << buffer_idx;
+       cs->num_buffers = MAX2(cs->num_buffers, buffer_idx + 1);
+    }
+@@ -1081,24 +1094,6 @@
     return true;
  }
  
@@ -1074,7 +1999,7 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_state.c b/src/gallium/drivers/et
  static int
  compare_xfb_outputs(const void *a, const void *b) {
     const nir_xfb_output_info *out_a = a;
-@@ -1224,8 +1210,6 @@
+@@ -1224,8 +1219,6 @@
                         ETNA_DIRTY_FRAMEBUFFER,
     },
     {
@@ -1101,7 +2026,7 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_texture.c b/src/gallium/drivers/
 diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_transfer.c b/src/gallium/drivers/etnaviv/etnaviv_transfer.c
 --- a/src/gallium/drivers/etnaviv/etnaviv_transfer.c
 +++ b/src/gallium/drivers/etnaviv/etnaviv_transfer.c
-@@ -49,6 +49,34 @@
+@@ -49,6 +49,61 @@
  
  #define ETNA_PIPE_MAP_DISCARD_LEVEL   (PIPE_MAP_DRV_PRV << 0)
  
@@ -1133,10 +2058,37 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_transfer.c b/src/gallium/drivers
 +#define etna_buffer_transfer_free(ctx, trans, usage) slab_free(&(ctx)->transfer_pool, trans)
 +#endif
 +
++/* (as Mesa 26.3) */
++static inline bool
++etna_buffer_busy(struct etna_context *ctx, struct etna_buffer_resource *rsc)
++{
++   return etna_resource_status(ctx, &rsc->base) || !etna_bo_is_idle(rsc->bo);
++}
++
++static void
++etna_invalidate_resource(struct pipe_context *pctx, struct pipe_resource *prsc)
++{
++   struct etna_context *ctx = etna_context(pctx);
++   struct etna_buffer_resource *rsc;
++
++   if (prsc->target != PIPE_BUFFER)
++      return;
++
++   rsc = etna_buffer_resource(prsc);
++
++   if (rsc->valid_buffer_range.start > rsc->valid_buffer_range.end)
++      return;
++
++   if (etna_buffer_busy(ctx, rsc))
++      etna_buffer_resource_realloc(ctx, rsc);
++   else
++      util_range_set_empty(&rsc->valid_buffer_range);
++}
++
  static void *
  etna_buffer_map(struct pipe_context *pctx, struct pipe_resource *prsc,
                  unsigned level, unsigned usage, const struct pipe_box *box,
-@@ -58,7 +86,7 @@
+@@ -58,7 +113,7 @@
     struct etna_context *ctx = etna_context(pctx);
     struct etna_transfer *trans;
  
@@ -1145,7 +2097,22 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_transfer.c b/src/gallium/drivers
     if (!trans)
        return NULL;
  
-@@ -105,7 +133,7 @@
+@@ -68,6 +123,14 @@
+                               box->x, box->x + box->width))
+       usage |= PIPE_MAP_UNSYNCHRONIZED;
+ 
++   /* (as Mesa 26.3) Contents that aren't wanted, in memory the GPU still
++    * uses: other memory, not a flush and a wait */
++   if ((usage & PIPE_MAP_DISCARD_WHOLE_RESOURCE) &&
++       !(usage & (PIPE_MAP_UNSYNCHRONIZED | PIPE_MAP_THREAD_SAFE)) &&
++       etna_buffer_busy(ctx, rsc) &&
++       etna_buffer_resource_realloc(ctx, rsc))
++      usage |= PIPE_MAP_UNSYNCHRONIZED;
++
+    pipe_resource_reference(&trans->base.resource, prsc);
+    trans->base.level = level;
+    trans->base.usage = usage;
+@@ -105,7 +168,7 @@
     return trans->mapped + box->x;
  
  free_trans:
@@ -1154,7 +2121,7 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_transfer.c b/src/gallium/drivers
     return NULL;
  }
  
-@@ -125,7 +153,7 @@
+@@ -125,7 +188,7 @@
                       ptrans->box.x, ptrans->box.x + ptrans->box.width);
  
     pipe_resource_reference(&ptrans->resource, NULL);
@@ -1163,7 +2130,7 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_transfer.c b/src/gallium/drivers
  }
  
  static void
-@@ -307,6 +335,15 @@
+@@ -307,6 +370,15 @@
  
     assert(level <= prsc->last_level);
  
@@ -1179,7 +2146,7 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_transfer.c b/src/gallium/drivers
     /* Upgrade DISCARD_RANGE to WHOLE_RESOURCE if the whole resource is
      * being mapped. If we add buffer reallocation to avoid CPU/GPU sync this
      * check needs to be extended to coherent mappings and shared resources.
-@@ -376,6 +413,8 @@
+@@ -376,6 +448,8 @@
        templ.height0 = res_level->height;
        templ.nr_samples = 0;
        templ.bind = PIPE_BIND_RENDER_TARGET;
@@ -1188,6 +2155,14 @@ diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_transfer.c b/src/gallium/drivers
  
        trans->rsc = etna_resource_alloc(pctx->screen, ETNA_LAYOUT_LINEAR,
                                         DRM_FORMAT_MOD_LINEAR, &templ);
+@@ -524,6 +598,7 @@
+ etna_transfer_init(struct pipe_context *pctx)
+ {
+    pctx->buffer_map = etna_buffer_map;
++   pctx->invalidate_resource = etna_invalidate_resource;
+    pctx->texture_map = etna_texture_map;
+    pctx->transfer_flush_region = etna_transfer_flush_region;
+    pctx->buffer_unmap = etna_buffer_unmap;
 diff -ruN a/src/gallium/drivers/etnaviv/etnaviv_uniforms.c b/src/gallium/drivers/etnaviv/etnaviv_uniforms.c
 --- a/src/gallium/drivers/etnaviv/etnaviv_uniforms.c
 +++ b/src/gallium/drivers/etnaviv/etnaviv_uniforms.c
@@ -1314,7 +2289,16 @@ diff -ruN a/src/gallium/drivers/panfrost/pan_bo.c b/src/gallium/drivers/panfrost
  #include <errno.h>
  #include <fcntl.h>
  #include <pthread.h>
-@@ -343,7 +346,12 @@
+@@ -46,6 +49,8 @@
+       kmod_bo_flags |= PAN_KMOD_BO_FLAG_ALLOC_ON_FAULT;
+    if (flags & PAN_BO_INVISIBLE)
+       kmod_bo_flags |= PAN_KMOD_BO_FLAG_NO_MMAP;
++   if (flags & PAN_BO_CACHED)
++      kmod_bo_flags |= PAN_KMOD_BO_FLAG_WB_MMAP;
+ 
+    return kmod_bo_flags;
+ }
+@@ -343,7 +348,12 @@
     if (!bo->ptr.cpu)
        return;
  
@@ -1327,6 +2311,21 @@ diff -ruN a/src/gallium/drivers/panfrost/pan_bo.c b/src/gallium/drivers/panfrost
        mesa_loge("munmap failed: %s", strerror(errno));
        abort();
     }
+diff -ruN a/src/gallium/drivers/panfrost/pan_bo.h b/src/gallium/drivers/panfrost/pan_bo.h
+--- a/src/gallium/drivers/panfrost/pan_bo.h
++++ b/src/gallium/drivers/panfrost/pan_bo.h
+@@ -38,6 +38,11 @@
+  * PAN_BO_SHARED if the BO has not been exported yet */
+ #define PAN_BO_SHAREABLE (1 << 5)
+ 
++/* riscos-mesa (20.3.5-39): the CPU's mapping is cached. Only for a resource
++ * made with PIPE_RESOURCE_FLAG_DRV_PRIV (the frontend's colour buffer in rows,
++ * which it reads back); pan_resource.c syncs it around each map */
++#define PAN_BO_CACHED (1 << 6)
++
+ /* GPU access flags */
+ 
+ /* BO is either shared (can be accessed by more than one GPU batch) or private
 diff -ruN a/src/gallium/drivers/panfrost/pan_context.c b/src/gallium/drivers/panfrost/pan_context.c
 --- a/src/gallium/drivers/panfrost/pan_context.c
 +++ b/src/gallium/drivers/panfrost/pan_context.c
@@ -1467,10 +2466,110 @@ diff -ruN a/src/gallium/drivers/panfrost/pan_jm.c b/src/gallium/drivers/panfrost
  #if PAN_ARCH >= 10
  #error "JM helpers are only used for gen < 10"
  #endif
+diff -ruN a/src/gallium/drivers/panfrost/pan_resource.c b/src/gallium/drivers/panfrost/pan_resource.c
+--- a/src/gallium/drivers/panfrost/pan_resource.c
++++ b/src/gallium/drivers/panfrost/pan_resource.c
+@@ -1145,6 +1145,12 @@
+       if (template->bind & PIPE_BIND_SHARED)
+          flags |= PAN_BO_SHAREABLE;
+ 
++      /* riscos-mesa: PAN_BO_CACHED */
++      if ((template->flags & PIPE_RESOURCE_FLAG_DRV_PRIV) &&
++          so->modifier == DRM_FORMAT_MOD_LINEAR &&
++          (dev->kmod.dev->props.supported_bo_flags & PAN_KMOD_BO_FLAG_WB_MMAP))
++         flags |= PAN_BO_CACHED;
++
+       char *res_label =
+          panfrost_resource_new_label(so, so->image.props.modifier , NULL);
+ 
+@@ -1522,6 +1528,48 @@
+                                            box->width, box->height, box->depth);
+ }
+ 
++/* riscos-mesa (PAN_BO_CACHED): what the CPU wrote reaches memory (FLUSH), or
++ * what the GPU drew is seen by the CPU (FLUSH_AND_INVALIDATE, once the GPU has
++ * finished). Nothing for any other BO. */
++static void
++pan_sync_cached_bo(struct panfrost_bo *bo, uint64_t offset, uint64_t size,
++                   enum pan_kmod_bo_sync_type type)
++{
++   if (!(bo->flags & PAN_BO_CACHED) || !bo->ptr.cpu || !size)
++      return;
++
++   pan_kmod_queue_bo_map_sync(bo->kmod_bo, offset,
++                              (uint8_t *)bo->ptr.cpu + offset, size, type);
++   pan_kmod_flush_bo_map_syncs(bo->dev->kmod.dev);
++}
++
++/* The rows of a mapping of a resource in rows */
++static void
++pan_sync_cached_box(struct panfrost_resource *rsrc, unsigned level,
++                    const struct pipe_box *box, enum pan_kmod_bo_sync_type type)
++{
++   if (!(rsrc->bo->flags & PAN_BO_CACHED) ||
++       rsrc->modifier != DRM_FORMAT_MOD_LINEAR || box->height <= 0)
++      return;
++
++   struct pipe_box blocks;
++   u_box_pixels_to_blocks(&blocks, box, rsrc->image.props.format);
++
++   uint64_t row =
++      rsrc->plane.layout.slices[level].tiled_or_linear.row_stride_B;
++   uint64_t layer =
++      rsrc->image.props.dim == MALI_TEXTURE_DIMENSION_3D
++         ? rsrc->plane.layout.slices[level].tiled_or_linear.surface_stride_B
++         : rsrc->plane.layout.array_stride_B;
++
++   for (int z = 0; z < box->depth; z++) {
++      pan_sync_cached_bo(rsrc->bo,
++                         rsrc->plane.layout.slices[level].offset_B +
++                            (box->z + z) * layer + blocks.y * row,
++                         blocks.height * row, type);
++   }
++}
++
+ static bool
+ panfrost_can_discard(struct pipe_resource *resource, const struct pipe_box *box,
+                      unsigned usage)
+@@ -1688,7 +1736,11 @@
+ 
+          if (newbo) {
+             if (copy_resource) {
++               pan_sync_cached_bo(rsrc->bo, 0, panfrost_bo_size(bo),
++                                  PAN_KMOD_BO_SYNC_CPU_CACHE_FLUSH_AND_INVALIDATE);
+                memcpy(newbo->ptr.cpu, rsrc->bo->ptr.cpu, panfrost_bo_size(bo));
++               pan_sync_cached_bo(newbo, 0, panfrost_bo_size(bo),
++                                  PAN_KMOD_BO_SYNC_CPU_CACHE_FLUSH);
+             }
+ 
+             /* Swap the pointers, dropping a reference to
+@@ -1773,6 +1825,11 @@
+             transfer->base.box.x, transfer->base.box.width);
+       }
+ 
++      /* (a write too: its rows' other pixels are the GPU's, and go back to
++       * memory with it) */
++      pan_sync_cached_box(rsrc, level, box,
++                          PAN_KMOD_BO_SYNC_CPU_CACHE_FLUSH_AND_INVALIDATE);
++
+       return bo->ptr.cpu + rsrc->plane.layout.slices[level].offset_B +
+              box->z * transfer->base.layer_stride +
+              box_blocks.y *
+@@ -2387,6 +2444,10 @@
+    util_range_add(&prsrc->base, &prsrc->valid_buffer_range, transfer->box.x,
+                   transfer->box.x + transfer->box.width);
+ 
++   if ((transfer->usage & PIPE_MAP_WRITE) && !trans->map)
++      pan_sync_cached_box(prsrc, transfer->level, &transfer->box,
++                          PAN_KMOD_BO_SYNC_CPU_CACHE_FLUSH);
++
+    if (transfer->usage & PIPE_MAP_WRITE) {
+       pan_minmax_cache_invalidate(prsrc->index_cache,
+                                   util_format_get_blocksize(prsrc->base.format),
 diff -ruN a/src/gallium/drivers/v3d/v3d_bufmgr.c b/src/gallium/drivers/v3d/v3d_bufmgr.c
 --- a/src/gallium/drivers/v3d/v3d_bufmgr.c
 +++ b/src/gallium/drivers/v3d/v3d_bufmgr.c
-@@ -22,15 +22,20 @@
+@@ -22,15 +22,21 @@
   */
  
  #include <errno.h>
@@ -1488,10 +2587,11 @@ diff -ruN a/src/gallium/drivers/v3d/v3d_bufmgr.c b/src/gallium/drivers/v3d/v3d_b
  #include "util/u_hash_table.h"
  #include "util/u_memory.h"
 +#include "util/u_atomic.h"
++#include "util/os_misc.h"
  #include "util/ralloc.h"
  
  #include "v3d_context.h"
-@@ -75,9 +80,45 @@
+@@ -75,9 +81,45 @@
          }
  }
  
@@ -1537,7 +2637,7 @@ diff -ruN a/src/gallium/drivers/v3d/v3d_bufmgr.c b/src/gallium/drivers/v3d/v3d_b
          list_del(&bo->time_list);
          list_del(&bo->size_list);
  }
-@@ -93,6 +134,34 @@
+@@ -93,6 +135,34 @@
  
          struct v3d_bo *bo = NULL;
          mtx_lock(&cache->lock);
@@ -1572,7 +2672,7 @@ diff -ruN a/src/gallium/drivers/v3d/v3d_bufmgr.c b/src/gallium/drivers/v3d/v3d_b
          if (!list_is_empty(&cache->size_list[page_index])) {
                  bo = list_first_entry(&cache->size_list[page_index],
                                        struct v3d_bo, size_list);
-@@ -128,6 +197,9 @@
+@@ -128,6 +198,9 @@
          size = align(size, 4096);
  
          bo = v3d_bo_from_cache(screen, size, name);
@@ -1582,7 +2682,7 @@ diff -ruN a/src/gallium/drivers/v3d/v3d_bufmgr.c b/src/gallium/drivers/v3d/v3d_b
          if (bo) {
                  if (dump_stats) {
                          mesa_logd("Allocated %s %dkb from cache:", name, size / 1024);
-@@ -149,6 +221,9 @@
+@@ -149,6 +222,9 @@
          struct drm_v3d_create_bo create = {
                  .size = size
          };
@@ -1592,7 +2692,7 @@ diff -ruN a/src/gallium/drivers/v3d/v3d_bufmgr.c b/src/gallium/drivers/v3d/v3d_b
  
   retry:
          ret = v3d_ioctl(screen->fd, DRM_IOCTL_V3D_CREATE_BO, &create);
-@@ -159,6 +234,42 @@
+@@ -159,6 +235,43 @@
                          v3d_bo_cache_free_all(&screen->bo_cache);
                          goto retry;
                  }
@@ -1626,6 +2726,7 @@ diff -ruN a/src/gallium/drivers/v3d/v3d_bufmgr.c b/src/gallium/drivers/v3d/v3d_b
 +                        bo->private = false;    /* never into the BO cache */
 +                        bo->riscos_stand_in = true;
 +                        p_atomic_inc(&screen->riscos_oom);
++                        p_atomic_inc(&riscos_bo_refusals);
 +                        mesa_loge_once("the GPU's memory is full: a buffer of %u KB (%s) was "
 +                                       "refused; what needs it isn't drawn (GL_OUT_OF_MEMORY)",
 +                                       size / 1024, name);
@@ -1635,7 +2736,7 @@ diff -ruN a/src/gallium/drivers/v3d/v3d_bufmgr.c b/src/gallium/drivers/v3d/v3d_b
  
                  mesa_loge("Failed to allocate device memory for BO");
                  free(bo);
-@@ -195,6 +306,14 @@
+@@ -195,6 +308,14 @@
  {
          struct v3d_screen *screen = bo->screen;
  
@@ -1650,7 +2751,7 @@ diff -ruN a/src/gallium/drivers/v3d/v3d_bufmgr.c b/src/gallium/drivers/v3d/v3d_b
          if (bo->map) {
  #if USE_V3D_SIMULATOR
                  if (bo->name &&
-@@ -203,7 +322,11 @@
+@@ -203,7 +324,11 @@
                  } else
  #endif
                  {
@@ -1662,7 +2763,7 @@ diff -ruN a/src/gallium/drivers/v3d/v3d_bufmgr.c b/src/gallium/drivers/v3d/v3d_b
                          VG(VALGRIND_FREELIKE_BLOCK(bo->map, 0));
                  }
          }
-@@ -238,7 +361,12 @@
+@@ -238,7 +363,12 @@
          list_for_each_entry_safe(struct v3d_bo, bo, &cache->time_list,
                                   time_list) {
                  /* If it's more than a second old, free it. */
@@ -1675,7 +2776,7 @@ diff -ruN a/src/gallium/drivers/v3d/v3d_bufmgr.c b/src/gallium/drivers/v3d/v3d_b
                          if (dump_stats && !freed_any) {
                                  mesa_logd("Freeing stale BOs:");
                                  v3d_bo_dump_stats(screen);
-@@ -310,6 +438,9 @@
+@@ -310,6 +440,9 @@
          bo->free_time = time;
          list_addtail(&bo->size_list, &cache->size_list[page_index]);
          list_addtail(&bo->time_list, &cache->time_list);
@@ -1685,7 +2786,7 @@ diff -ruN a/src/gallium/drivers/v3d/v3d_bufmgr.c b/src/gallium/drivers/v3d/v3d_b
          if (dump_stats) {
                  mesa_logd("Freed %s %dkb to cache:", bo->name, bo->size / 1024);
                  v3d_bo_dump_stats(screen);
-@@ -344,6 +475,9 @@
+@@ -344,6 +477,9 @@
          bo->size = size;
          bo->name = "winsys";
          bo->private = false;
@@ -1695,7 +2796,7 @@ diff -ruN a/src/gallium/drivers/v3d/v3d_bufmgr.c b/src/gallium/drivers/v3d/v3d_b
  
  #if USE_V3D_SIMULATOR
          v3d_simulator_open_from_handle(screen->fd, bo->handle, bo->size);
-@@ -374,6 +508,19 @@
+@@ -374,6 +510,19 @@
          return bo;
  }
  
@@ -1715,7 +2816,7 @@ diff -ruN a/src/gallium/drivers/v3d/v3d_bufmgr.c b/src/gallium/drivers/v3d/v3d_b
  struct v3d_bo *
  v3d_bo_open_name(struct v3d_screen *screen, uint32_t name)
  {
-@@ -476,6 +623,17 @@
+@@ -476,6 +625,17 @@
          struct v3d_screen *screen = bo->screen;
  
          MESA_TRACE_SCOPE("%s reason=\"%s\"", __func__, reason);
@@ -1733,7 +2834,7 @@ diff -ruN a/src/gallium/drivers/v3d/v3d_bufmgr.c b/src/gallium/drivers/v3d/v3d_b
  
          if (V3D_DBG(PERF) && timeout_ns && reason) {
                  if (v3d_wait_bo_ioctl(screen->fd, bo->handle, 0) == -ETIME) {
-@@ -515,8 +673,14 @@
+@@ -515,8 +675,14 @@
                  abort();
          }
  
@@ -3147,6 +4248,17 @@ diff -ruN a/src/mesa/glapi/shared-glapi/core.c b/src/mesa/glapi/shared-glapi/cor
 +#endif
     return _mesa_glapi_tls_Dispatch;
  }
+diff -ruN a/src/mesa/main/consts_exts.h b/src/mesa/main/consts_exts.h
+--- a/src/mesa/main/consts_exts.h
++++ b/src/mesa/main/consts_exts.h
+@@ -193,6 +193,7 @@
+    GLboolean EXT_shader_samples_identical;
+    GLboolean EXT_sRGB;
+    GLboolean EXT_stencil_two_side;
++   GLboolean EXT_shader_texture_lod;   /* riscos-mesa */
+    GLboolean EXT_shadow_samplers;
+    GLboolean EXT_texture_array;
+    GLboolean EXT_texture_buffer_object;
 diff -ruN a/src/mesa/main/context.c b/src/mesa/main/context.c
 --- a/src/mesa/main/context.c
 +++ b/src/mesa/main/context.c
@@ -3160,6 +4272,17 @@ diff -ruN a/src/mesa/main/context.c b/src/mesa/main/context.c
     GET_CURRENT_CONTEXT(curCtx);
  
     if (MESA_VERBOSE & VERBOSE_API)
+diff -ruN a/src/mesa/main/extensions_table.h b/src/mesa/main/extensions_table.h
+--- a/src/mesa/main/extensions_table.h
++++ b/src/mesa/main/extensions_table.h
+@@ -309,6 +309,7 @@
+ EXT(EXT_shader_realtime_clock               , EXT_shader_realtime_clock              , GLL, GLC,  x ,  31, 2018)
+ EXT(EXT_shader_samples_identical            , EXT_shader_samples_identical           , GLL, GLC,  x ,  31, 2015)
+ EXT(EXT_shadow_funcs                        , ARB_shadow                             , GLL,  x ,  x ,  x , 2002)
++EXT(EXT_shader_texture_lod                  , EXT_shader_texture_lod                 ,  x ,  x ,  x , ES2, 2006)
+ EXT(EXT_shadow_samplers                     , ARB_shadow                             ,  x ,  x ,  x , ES2, 2012)
+ EXT(EXT_stencil_two_side                    , EXT_stencil_two_side                   , GLL,  x ,  x ,  x , 2001)
+ EXT(EXT_stencil_wrap                        , dummy_true                             , GLL,  x ,  x ,  x , 2002)
 diff -ruN a/src/mesa/main/format_utils.c b/src/mesa/main/format_utils.c
 --- a/src/mesa/main/format_utils.c
 +++ b/src/mesa/main/format_utils.c
@@ -3535,6 +4658,53 @@ diff -ruN a/src/mesa/main/shaderapi.c b/src/mesa/main/shaderapi.c
     assert(shader_size);
  
     /* add one for terminating zero */
+diff -ruN a/src/mesa/main/texobj.c b/src/mesa/main/texobj.c
+--- a/src/mesa/main/texobj.c
++++ b/src/mesa/main/texobj.c
+@@ -46,6 +46,9 @@
+ #include "texturebindless.h"
+ #include "util/u_memory.h"
+ #include "util/u_inlines.h"
++#include "util/os_misc.h"
++#include "util/os_time.h"
++#include "util/u_atomic.h"
+ #include "api_exec_decl.h"
+ 
+ #include "state_tracker/st_cb_texture.h"
+@@ -983,6 +986,21 @@
+ struct gl_texture_object *
+ _mesa_get_fallback_texture(struct gl_context *ctx, gl_texture_index tex, bool is_depth)
+ {
++#ifdef __riscos__
++   /* riscos-mesa: one made while the GPU's memory was full has no memory of
++    * its own, and nothing that uses it is drawn (v3d_bo_alloc, etna_bo_new).
++    * It was kept so for as long as the program ran: it's made again, tried
++    * once a second at most. (Whoever still has the old one keeps it) */
++   static bool riscos_refused[NUM_TEXTURE_TARGETS][2];
++   static int64_t riscos_tried[NUM_TEXTURE_TARGETS][2];
++   unsigned riscos_refusals = p_atomic_read(&riscos_bo_refusals);
++
++   if (unlikely(riscos_refused[tex][is_depth]) &&
++       ctx->Shared->FallbackTex[tex][is_depth] &&
++       os_time_get_nano() - riscos_tried[tex][is_depth] > 1000000000)
++      _mesa_reference_texobj(&ctx->Shared->FallbackTex[tex][is_depth], NULL);
++#endif
++
+    if (!ctx->Shared->FallbackTex[tex][is_depth]) {
+       /* create fallback texture now */
+       const GLsizei width = 1, height = 1;
+@@ -1131,6 +1149,11 @@
+        * use the same fallback texture. */
+       if (!ctx->st->can_null_texture || !is_depth)
+          st_glFinish(ctx);
++
++#ifdef __riscos__
++      riscos_refused[tex][is_depth] = p_atomic_read(&riscos_bo_refusals) != riscos_refusals;
++      riscos_tried[tex][is_depth] = os_time_get_nano();
++#endif
+    }
+    return ctx->Shared->FallbackTex[tex][is_depth];
+ }
 diff -ruN a/src/mesa/state_tracker/st_context.c b/src/mesa/state_tracker/st_context.c
 --- a/src/mesa/state_tracker/st_context.c
 +++ b/src/mesa/state_tracker/st_context.c
@@ -3548,6 +4718,21 @@ diff -ruN a/src/mesa/state_tracker/st_context.c b/src/mesa/state_tracker/st_cont
     GET_CURRENT_CONTEXT(save_ctx);
     if (save_ctx) {
        save_drawbuffer = save_ctx->WinSysDrawBuffer;
+diff -ruN a/src/mesa/state_tracker/st_extensions.c b/src/mesa/state_tracker/st_extensions.c
+--- a/src/mesa/state_tracker/st_extensions.c
++++ b/src/mesa/state_tracker/st_extensions.c
+@@ -1246,6 +1246,11 @@
+    if (api == API_OPENGLES2 && ESSLVersion >= 320)
+       extensions->ARB_gpu_shader5 = GL_TRUE;
+ 
++   /* riscos-mesa: GL_EXT_shader_texture_lod, for ES 2 contexts where there's
++    * no ES 3 (its shading language has the functions) */
++   if (GLSLVersion < 130)
++      extensions->EXT_shader_texture_lod = screen->caps.fragment_shader_texture_lod;
++
+    if (GLSLVersion >= 400 && !options->disable_arb_gpu_shader5)
+       extensions->ARB_gpu_shader5 = GL_TRUE;
+    if (GLSLVersion >= 410)
 diff -ruN a/src/mesa/state_tracker/st_format.c b/src/mesa/state_tracker/st_format.c
 --- a/src/mesa/state_tracker/st_format.c
 +++ b/src/mesa/state_tracker/st_format.c
@@ -3694,6 +4879,24 @@ diff -ruN a/src/panfrost/lib/kmod/pan_kmod.h b/src/panfrost/lib/kmod/pan_kmod.h
     if (host_addr == MAP_FAILED)
        mesa_loge("mmap(..., size=%" PRIu64 ", prot=%d, flags=0x%x) failed: %s",
                  bo->size, prot, flags, strerror(errno));
+diff -ruN a/src/util/cache_ops_null.c b/src/util/cache_ops_null.c
+--- a/src/util/cache_ops_null.c
++++ b/src/util/cache_ops_null.c
+@@ -27,7 +27,14 @@
+ size_t
+ util_cache_granularity()
+ {
++#ifdef __riscos__
++   /* riscos-mesa: no cache operations here, but panfrost's kmod rounds the
++    * ranges it asks the GPU module to clean with this, and with 0 every one
++    * came out empty. The largest line of the CPUs there are (the A9's is 32) */
++   return 64;
++#else
+    return 0;
++#endif
+ }
+ 
+ void
 diff -ruN a/src/util/detect_os.h b/src/util/detect_os.h
 --- a/src/util/detect_os.h
 +++ b/src/util/detect_os.h
@@ -4702,7 +5905,20 @@ diff -ruN a/src/util/os_file.c b/src/util/os_file.c
 diff -ruN a/src/util/os_misc.c b/src/util/os_misc.c
 --- a/src/util/os_misc.c
 +++ b/src/util/os_misc.c
-@@ -59,7 +59,7 @@
+@@ -29,6 +29,12 @@
+ #include "hash_table.h"
+ #include "macros.h"
+ #include "os_misc.h"
++
++#ifdef __riscos__
++/* riscos-mesa: how many buffers the GPU module has refused (v3d, etnaviv),
++ * whatever was done about it: _mesa_get_fallback_texture */
++unsigned riscos_bo_refusals;
++#endif
+ #include "os_file.h"
+ #include "ralloc.h"
+ #include "simple_mtx.h"
+@@ -59,7 +65,7 @@
  #  include <unistd.h>
  #  include <log/log.h>
  #  include <cutils/properties.h>
@@ -4711,6 +5927,20 @@ diff -ruN a/src/util/os_misc.c b/src/util/os_misc.c
  #  include <unistd.h>
  #elif DETECT_OS_OPENBSD || DETECT_OS_FREEBSD
  #  include <sys/resource.h>
+diff -ruN a/src/util/os_misc.h b/src/util/os_misc.h
+--- a/src/util/os_misc.h
++++ b/src/util/os_misc.h
+@@ -51,6 +51,10 @@
+ extern "C" {
+ #endif
+ 
++#ifdef __riscos__
++extern unsigned riscos_bo_refusals;
++#endif
++
+ 
+ /*
+  * Trap into the debugger.
 diff -ruN a/src/util/u_thread.c b/src/util/u_thread.c
 --- a/src/util/u_thread.c
 +++ b/src/util/u_thread.c

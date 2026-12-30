@@ -52,12 +52,31 @@ they draw in software, as the others do.
                       memory (EGL_RISCOS_image_memory, as a
                       compositor would), with the time for a 1024x768
                       frame against glReadPixels, results in gpuimage.
+  mx-gpu-exitswap     swaps made while the program exits, after Mesa's
+                      GL thread has stopped: "done" if none hung (with
+                      the fault the desktop stops: Alt-Break). Results
+                      in exitswap.
   mx-gpu-fbocheck     the texture formats OpenGL 2.1 says it can draw
                       into (as Wine's Direct3D asks), and whether it can.
                       Results in fbocheck.
   mx-gpu-oomtest      fills the GPU's memory with textures: GL_OUT_OF_MEMORY
                       and no crash, and drawing again once they're freed.
                       Results in oomtest.
+  mx-gpu-drawcost     what a draw costs the processor, in the ways a
+                      game's draws differ, and a shadow drawn four
+                      times. Results in drawcost.
+  mx-gpu-instancing   many squares in one call (instanced arrays, in
+                      OpenGL ES 2), each read back, and what they cost;
+                      then a texture's levels chosen by the shader, where
+                      the driver offers it. Results in instancing.
+  mx-gpu-mipmem       every level's picture of textures with mipmaps,
+                      made in each of the ways programs make them; with
+                      "-c EtnaRender" on an i.MX6, the GPU memory they
+                      take as well. Results in mipmem.
+  mx-gpu-pancache     the RK3399's cached read back, on any machine: the
+                      GPU library's own stand-in answers for the GPU
+                      (V3DM$Fake), and nothing is drawn. Results in
+                      pancache.
   mx-gpu-redraw       two windows the GPU shows, redrawn by the Wimp while
                       another context is current, or none (they went
                       black before 20.3.5-33), results in gpuredraw.
